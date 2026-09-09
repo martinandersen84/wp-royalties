@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       WP Royalties
  * Description:       Automates royalty calculation and payouts for WooCommerce product collaborators.
- * Version:           3.3.8
+ * Version:           3.4.0
  * Author:            <a href="https://www.ideaalab.com/">IDEAA Lab</a> | <a href="mailto:michaeldide2@gmail.com">Michael Di Desidero</a>
  * License:           GPL v2 or later
  * Text Domain:       ial-royalties
@@ -26,7 +26,7 @@ PucFactory::buildUpdateChecker(
 );
 
 define('IAL_ROYALTIES_PLUGIN_PATH', plugin_dir_path(__FILE__));
-define('IAL_ROYALTIES_VERSION', '3.3.8');
+define('IAL_ROYALTIES_VERSION', '3.4.0');
 
 // Main plugin class for IdeaaLab Royalties.
 final class IdeaaLab_Royalties
@@ -84,6 +84,7 @@ final class IdeaaLab_Royalties
             require_once IAL_ROYALTIES_PLUGIN_PATH . 'includes/admin/admin-charts.php';
             require_once IAL_ROYALTIES_PLUGIN_PATH . 'includes/admin/admin-bulk-actions.php';
             require_once IAL_ROYALTIES_PLUGIN_PATH . 'includes/admin/admin-export.php';
+            require_once IAL_ROYALTIES_PLUGIN_PATH . 'includes/admin/admin-order-scan.php';
         }
 
         // 3. FRONTEND

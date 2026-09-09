@@ -22,26 +22,15 @@ function ial_royalties_automation_setup()
 }
 add_action('init', 'ial_royalties_automation_setup');
 
-// Main automation function, triggered on order status change.
-function ial_royalties_log_on_status_change($order_id, $old_status, $new_status, $order)
+/**
+ * Rule IDs whose product matches any line item in the order.
+ *
+ * @param WC_Order $order
+ * @return int[]|null Matching rule IDs (may be empty), or null if the order
+ *                    has no product line items at all.
+ */
+function ial_royalties_get_matching_rules($order)
 {
-    // Get trigger status from settings and normalize it (remove 'wc-' prefix).
-    $trigger_status_key = get_option('ial_royalties_trigger_status', 'wc-completed');
-    $trigger_status = str_replace('wc-', '', $trigger_status_key);
-    $new_status_clean = str_replace('wc-', '', $new_status);
-
-    // Compare new status with plugin trigger status.
-    if ($new_status_clean !== $trigger_status) {
-        return;
-    }
-
-    // Idempotency Check: Prevent processing the same order multiple times.
-    if ($order->get_meta('_ial_royalty_processed', true) === 'yes') {
-        ial_royalties_log("Order #{$order_id} has already been processed for royalties. Skipping.");
-        return;
-    }
-
-    // Get all product and variation IDs from the order.
     $order_product_ids = array();
     foreach ($order->get_items() as $item) {
         $order_product_ids[] = $item->get_product_id();
@@ -50,7 +39,7 @@ function ial_royalties_log_on_status_change($order_id, $old_status, $new_status,
     $order_product_ids = array_unique(array_filter($order_product_ids));
 
     if (empty($order_product_ids)) {
-        return;
+        return null;
     }
 
     // Efficient query for all rules that apply to any product in the order.
@@ -74,15 +63,67 @@ function ial_royalties_log_on_status_change($order_id, $old_status, $new_status,
         ),
     ));
 
-    if (!$rules_query->have_posts()) {
+    return $rules_query->posts;
+}
+
+// Returns the configured trigger status, normalized (without the 'wc-' prefix).
+function ial_royalties_get_trigger_status()
+{
+    $trigger_status_key = get_option('ial_royalties_trigger_status', 'wc-completed');
+    return str_replace('wc-', '', $trigger_status_key);
+}
+
+// Hook callback: fires on every order status transition.
+function ial_royalties_log_on_status_change($order_id, $old_status, $new_status, $order)
+{
+    $trigger_status = ial_royalties_get_trigger_status();
+    $new_status_clean = str_replace('wc-', '', $new_status);
+
+    // Compare new status with plugin trigger status.
+    if ($new_status_clean !== $trigger_status) {
+        ial_royalties_log("Order #{$order_id} moved to '{$new_status_clean}'; trigger status is '{$trigger_status}'. Nothing to do.");
+        return;
+    }
+
+    ial_royalties_process_order($order);
+}
+
+/**
+ * Generate royalty records for one order.
+ *
+ * Called by the status-change hook and by the recovery scanner. Orders that
+ * reach the trigger status without a real WooCommerce status transition (some
+ * shipping plugins write the status straight to the database) never fire the
+ * hook, so the scanner has to call this directly.
+ *
+ * @param WC_Order $order
+ * @return int|false Records created, or false when the order was skipped.
+ */
+function ial_royalties_process_order($order)
+{
+    $order_id = $order->get_id();
+
+    // Idempotency Check: Prevent processing the same order multiple times.
+    if ($order->get_meta('_ial_royalty_processed', true) === 'yes') {
+        ial_royalties_log("Order #{$order_id} has already been processed for royalties. Skipping.");
+        return false;
+    }
+
+    $rule_ids = ial_royalties_get_matching_rules($order);
+
+    if (null === $rule_ids) {
+        return false; // Order has no product line items.
+    }
+
+    if (empty($rule_ids)) {
         ial_royalties_log("No matching royalty rules found for products in Order #{$order_id}.");
         // Mark as processed even if no rules, to prevent re-checks.
         $order->update_meta_data('_ial_royalty_processed', 'yes');
         $order->save();
-        return;
+        return 0;
     }
 
-    $processed_a_record = false;
+    $records_created = 0;
 
     // Process each item in the order.
     foreach ($order->get_items() as $item) {
@@ -91,7 +132,7 @@ function ial_royalties_log_on_status_change($order_id, $old_status, $new_status,
         $item_ids_to_check = array_unique(array_filter(array($product_id, $variation_id)));
 
         // Check each rule to see if it applies to this item.
-        foreach ($rules_query->posts as $rule_id) {
+        foreach ($rule_ids as $rule_id) {
             $rule_product_ids = get_post_meta($rule_id, 'product', false);
             $rule_product_ids = array_map('intval', $rule_product_ids);
 
@@ -164,7 +205,7 @@ function ial_royalties_log_on_status_change($order_id, $old_status, $new_status,
                 // Clear admin menu badge cache.
                 IdeaaLab_Royalties::clear_badge_cache();
 
-                $processed_a_record = true;
+                $records_created++;
             }
         }
     }
@@ -173,5 +214,7 @@ function ial_royalties_log_on_status_change($order_id, $old_status, $new_status,
     $order->update_meta_data('_ial_royalty_processed', 'yes');
     $order->save();
 
-    ial_royalties_log("Finished processing royalties for Order #{$order_id}.");
+    ial_royalties_log("Finished processing royalties for Order #{$order_id}. Records created: {$records_created}.");
+
+    return $records_created;
 }

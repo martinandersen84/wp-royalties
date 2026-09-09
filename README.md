@@ -5,7 +5,7 @@ A specialized financial plugin to automate royalties and commission tracking for
 | | |
 |---|---|
 | **Slug** | `wp-royalties` |
-| **Version** | 3.3.8 |
+| **Version** | 3.4.0 |
 | **Author** | IDEAA Lab — Michael Di Desidero |
 | **Requires WP** | 5.8+ |
 | **Requires PHP** | 7.4+ |
@@ -94,6 +94,13 @@ This plugin ships with [plugin-update-checker](https://github.com/YahnisElsts/pl
 - **Security:** Capability checks (`edit_others_posts`) and nonces for all manual actions and exports.
 
 ## Changelog
+
+### 3.4.0
+
+- **Feature:** New *Check Missing* admin page — scans the last N days for orders sitting in the trigger status that were never processed for royalties, lists what would be generated, and creates the records on demand. Catches orders whose status was written straight to the database by another plugin, which never fires `woocommerce_order_status_changed` and therefore fails silently.
+- **Feature:** Recovery generation can skip notification emails (off by default), since recovered orders have usually already been communicated.
+- **Fix:** The status-change hook now logs when an order moves to a status other than the trigger. Previously it returned silently, leaving no trace in the log and making missed royalties very hard to diagnose.
+- **Refactor:** Extracted `ial_royalties_process_order()` and `ial_royalties_get_matching_rules()` so the hook and the scanner share the same logic.
 
 ### 3.3.8
 
