@@ -23,6 +23,33 @@ function ial_royalties_automation_setup()
 add_action('init', 'ial_royalties_automation_setup');
 
 /**
+ * Product IDs already covered by a royalty record for this order.
+ *
+ * Values match what the automation stores in the `product` meta: the variation
+ * ID when the line item is a variation, otherwise the parent product ID.
+ *
+ * @param int $order_id
+ * @return int[]
+ */
+function ial_royalties_get_recorded_products($order_id)
+{
+    global $wpdb;
+
+    $rows = $wpdb->get_col($wpdb->prepare(
+        "SELECT pm_prod.meta_value
+         FROM {$wpdb->posts} p
+         INNER JOIN {$wpdb->postmeta} pm_order ON (p.ID = pm_order.post_id AND pm_order.meta_key = 'order')
+         INNER JOIN {$wpdb->postmeta} pm_prod ON (p.ID = pm_prod.post_id AND pm_prod.meta_key = 'product')
+         WHERE p.post_type = 'ial_royalty_record'
+           AND p.post_status = 'publish'
+           AND pm_order.meta_value = %s",
+        $order_id
+    ));
+
+    return array_map('intval', array_filter((array) $rows));
+}
+
+/**
  * Rule IDs whose product matches any line item in the order.
  *
  * @param WC_Order $order
@@ -125,6 +152,10 @@ function ial_royalties_process_order($order)
 
     $records_created = 0;
 
+    // Products already covered for this order, so a re-run (or a record created
+    // by hand during a recovery) never produces a duplicate.
+    $already_recorded = ial_royalties_get_recorded_products($order_id);
+
     // Process each item in the order.
     foreach ($order->get_items() as $item) {
         $product_id = $item->get_product_id();
@@ -175,6 +206,11 @@ function ial_royalties_process_order($order)
             // Create Royalty Record
             $collaborator_user = get_post_meta($rule_id, 'collaborator_user', true);
             $recorded_product_id = !empty($variation_id) ? $variation_id : $product_id;
+
+            if (in_array((int) $recorded_product_id, $already_recorded, true)) {
+                ial_royalties_log("Order #{$order_id} already has a royalty record for product #{$recorded_product_id}. Skipping.");
+                continue;
+            }
 
             $record_data = array(
                 'post_type' => 'ial_royalty_record',

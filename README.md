@@ -5,7 +5,7 @@ A specialized financial plugin to automate royalties and commission tracking for
 | | |
 |---|---|
 | **Slug** | `wp-royalties` |
-| **Version** | 3.4.0 |
+| **Version** | 3.4.1 |
 | **Author** | IDEAA Lab — Michael Di Desidero |
 | **Requires WP** | 5.8+ |
 | **Requires PHP** | 7.4+ |
@@ -94,6 +94,11 @@ This plugin ships with [plugin-update-checker](https://github.com/YahnisElsts/pl
 - **Security:** Capability checks (`edit_others_posts`) and nonces for all manual actions and exports.
 
 ## Changelog
+
+### 3.4.1
+
+- **Fix:** Royalty generation now skips any product that already has a record for that order, so re-running the automation (or recovering an order that was fixed by hand) can no longer create duplicates.
+- **Fix:** The *Check Missing* scanner hides orders that already have royalty records, even when the order was never flagged as processed.
 
 ### 3.4.0
 

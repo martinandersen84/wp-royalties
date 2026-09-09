@@ -60,6 +60,12 @@ function ial_royalties_find_unprocessed_orders($days)
             continue;
         }
 
+        // Recovered by hand at some point: records exist even though the order
+        // was never flagged. Leave it alone rather than offering a duplicate.
+        if (!empty(ial_royalties_get_recorded_products($order_id))) {
+            continue;
+        }
+
         $rules = ial_royalties_get_matching_rules($order);
 
         // Only surface orders that would actually produce royalties.
