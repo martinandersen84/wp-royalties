@@ -24,6 +24,18 @@ function ial_royalties_process_wallet_payout($user_id, $record_ids)
         return new WP_Error('wsw_unavailable', __('WP Simple Wallet is not available.', 'ial-royalties'));
     }
 
+    // A wallet payout can only add money. wsw_credit() takes abs() of the
+    // amount, so a negative record (a manual adjustment) or a negative group
+    // total would be credited as a positive sum. Refuse the whole batch.
+    foreach ($record_ids as $rid) {
+        if ((float) get_post_meta($rid, 'royalty_total', true) < 0) {
+            return new WP_Error(
+                'ial_royalties_negative_record',
+                sprintf(__('Record RR#%d has a negative amount and cannot be paid to a wallet.', 'ial-royalties'), $rid)
+            );
+        }
+    }
+
     // Auto-activate wallet if the collaborator doesn't have one yet.
     // The admin explicitly chose to pay to wallet, so creating it is
     // a necessary prerequisite — not a side-effect.

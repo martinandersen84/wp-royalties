@@ -5,7 +5,7 @@ A specialized financial plugin to automate royalties and commission tracking for
 | | |
 |---|---|
 | **Slug** | `wp-royalties` |
-| **Version** | 3.4.1 |
+| **Version** | 3.4.2 |
 | **Author** | IDEAA Lab — Michael Di Desidero |
 | **Requires WP** | 5.8+ |
 | **Requires PHP** | 7.4+ |
@@ -94,6 +94,9 @@ This plugin ships with [plugin-update-checker](https://github.com/YahnisElsts/pl
 - **Security:** Capability checks (`edit_others_posts`) and nonces for all manual actions and exports.
 
 ## Changelog
+
+### 3.4.2
+- **Security:** paying to a wallet now refuses any batch that contains a record with a negative `royalty_total`. `wsw_credit()` takes the absolute value of the amount, so a -135 € adjustment paid to wallet credited +135 €, and mixing it with positive records credited the wrong sum.
 
 ### 3.4.1
 
