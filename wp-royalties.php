@@ -2,13 +2,14 @@
 /**
  * Plugin Name:       WP Royalties
  * Description:       Automates royalty calculation and payouts for WooCommerce product collaborators.
- * Version:           3.4.2
+ * Version:           3.5.0
  * Author:            <a href="https://www.ideaalab.com/">IDEAA Lab</a> | <a href="mailto:michaeldide2@gmail.com">Michael Di Desidero</a>
  * License:           GPL v2 or later
  * Text Domain:       ial-royalties
  * Domain Path:       /languages
  * Requires at least: 5.8
  * Requires PHP:      7.4
+ * Requires Plugins:  woocommerce
  */
 
 if (!defined('ABSPATH')) {
@@ -20,13 +21,21 @@ require_once __DIR__ . '/vendor/plugin-update-checker/plugin-update-checker.php'
 use YahnisElsts\PluginUpdateChecker\v5\PucFactory;
 
 PucFactory::buildUpdateChecker(
-    'https://github.com/ideaalab/wp-royalties/',
+    'https://github.com/martinandersen84/wp-royalties/',
     __FILE__,
     'wp-royalties'
 );
 
 define('IAL_ROYALTIES_PLUGIN_PATH', plugin_dir_path(__FILE__));
-define('IAL_ROYALTIES_VERSION', '3.4.2');
+define('IAL_ROYALTIES_VERSION', '3.5.0');
+
+// HPOS: every order access goes through the WooCommerce CRUD API
+// (wc_get_order, wc_get_orders, $order->get_meta / update_meta_data / save).
+add_action('before_woocommerce_init', function () {
+    if (class_exists('\Automattic\WooCommerce\Utilities\FeaturesUtil')) {
+        \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', __FILE__, true);
+    }
+});
 
 // Main plugin class for IdeaaLab Royalties.
 final class IdeaaLab_Royalties
@@ -62,7 +71,26 @@ final class IdeaaLab_Royalties
     public function init_plugin()
     {
         load_plugin_textdomain('ial-royalties', false, dirname(plugin_basename(__FILE__)) . '/languages/');
+
+        // Everything below relies on WooCommerce (wc_price, orders...). Without
+        // it, load nothing and say so instead of failing with a fatal error.
+        if (!class_exists('WooCommerce')) {
+            add_action('admin_notices', array($this, 'missing_woocommerce_notice'));
+            return;
+        }
+
         $this->includes();
+    }
+
+    public function missing_woocommerce_notice()
+    {
+        if (!current_user_can('activate_plugins')) {
+            return;
+        }
+        printf(
+            '<div class="notice notice-error"><p>%s</p></div>',
+            esc_html__('WP Royalties needs WooCommerce installed and active. The plugin is paused until WooCommerce is activated; no data has been changed.', 'ial-royalties')
+        );
     }
 
     // Includes all required plugin files.

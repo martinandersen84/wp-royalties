@@ -152,7 +152,6 @@ function ial_royalties_dashboard_shortcode()
                             <th class="ial-text-center"><?php esc_html_e('Unidades', 'ial-royalties'); ?></th>
                             <th class="ial-text-right"><?php esc_html_e('Importe', 'ial-royalties'); ?></th>
                             <th class="ial-text-center"><?php esc_html_e('Estado', 'ial-royalties'); ?></th>
-                            <th><?php esc_html_e('Notas', 'ial-royalties'); ?></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -171,7 +170,7 @@ function ial_royalties_dashboard_shortcode()
                             $date_raw = get_post_meta($rid, 'sale_date', true);
                             $date_fmt = $date_raw ? date_i18n(get_option('date_format'), strtotime($date_raw)) : '—';
                             $is_paid = get_post_meta($rid, 'paid', true);
-                            $r_notes = get_post_meta($rid, 'notes', true);
+                            // Record notes are internal (admin only): not shown here.
                             ?>
                             <tr>
                                 <td><?php echo esc_html($date_fmt); ?></td>
@@ -187,7 +186,6 @@ function ial_royalties_dashboard_shortcode()
                                             class="ial-badge ial-badge-warning"><?php esc_html_e('No Pagado', 'ial-royalties'); ?></span>
                                     <?php endif; ?>
                                 </td>
-                                <td><?php echo $r_notes ? esc_html($r_notes) : '<span class="ial-muted">—</span>'; ?></td>
                             </tr>
                         <?php endwhile; ?>
                     </tbody>

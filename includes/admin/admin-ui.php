@@ -169,7 +169,7 @@ add_filter('redirect_post_location', 'ial_royalties_redirect_after_save', 10, 2)
 function ial_royalties_add_menu_badge()
 {
     global $menu, $submenu;
-    if (!current_user_can('edit_posts'))
+    if (!current_user_can('manage_options'))
         return;
 
     // Attempt to get count from cache

@@ -9,19 +9,108 @@ if (!defined('ABSPATH')) {
 // =====================================================================
 
 /**
+ * Lock name shared by every payout of one collaborator (wallet or manual).
+ */
+function ial_royalties_payout_lock_name($user_id)
+{
+    return 'ialroy_payout_' . (int) $user_id;
+}
+
+/**
+ * Re-check candidate records straight from the database, bypassing the
+ * object cache. Keeps only published records of this collaborator that are
+ * not paid and, for wallet payouts, have no WSW transaction yet.
+ *
+ * Call it while holding the collaborator's payout lock, so the answer cannot
+ * change between this check and the moment the records are marked as paid.
+ *
+ * @param int   $user_id
+ * @param int[] $record_ids
+ * @param bool  $wallet
+ * @return int[]
+ */
+function ial_royalties_get_payable_records($user_id, $record_ids, $wallet = false)
+{
+    global $wpdb;
+
+    $record_ids = array_values(array_unique(array_filter(array_map('absint', (array) $record_ids))));
+    if (empty($record_ids)) {
+        return array();
+    }
+    $ids_sql = implode(',', $record_ids); // Integers only (absint above).
+
+    $sql = "SELECT DISTINCT p.ID
+        FROM {$wpdb->posts} p
+        INNER JOIN {$wpdb->postmeta} pm_user ON (pm_user.post_id = p.ID AND pm_user.meta_key = 'collaborator_user')
+        WHERE p.ID IN ($ids_sql)
+          AND p.post_type = 'ial_royalty_record'
+          AND p.post_status = 'publish'
+          AND pm_user.meta_value = %d
+          AND NOT EXISTS (
+              SELECT 1 FROM {$wpdb->postmeta} pm_paid
+              WHERE pm_paid.post_id = p.ID AND pm_paid.meta_key = 'paid' AND pm_paid.meta_value = '1'
+          )";
+
+    if ($wallet) {
+        $sql .= "
+          AND NOT EXISTS (
+              SELECT 1 FROM {$wpdb->postmeta} pm_tx
+              WHERE pm_tx.post_id = p.ID AND pm_tx.meta_key = 'wsw_tx_id' AND pm_tx.meta_value NOT IN ('', '0')
+          )";
+    }
+
+    $sql .= ' ORDER BY p.ID ASC';
+
+    return array_map('intval', (array) $wpdb->get_col($wpdb->prepare($sql, $user_id)));
+}
+
+/**
  * Process a wallet payout for one collaborator's royalty records.
  *
  * Credits the wallet once with the total amount, then marks every
  * record as paid and stores the WSW transaction ID for traceability.
  *
+ * The whole sequence (re-check unpaid -> wsw_credit -> mark paid) runs under
+ * a per-collaborator MySQL lock, so a double submit or two open tabs cannot
+ * credit the same records twice.
+ *
  * @param int   $user_id    Collaborator user ID.
- * @param int[] $record_ids Royalty record post IDs (must all be unpaid).
- * @return array|WP_Error   { tx_id, total, count } on success.
+ * @param int[] $record_ids Candidate royalty record post IDs.
+ * @return array|WP_Error   { tx_id, total, count, record_ids, wallet_created } on
+ *                          success. count is 0 when nothing was left to pay.
  */
 function ial_royalties_process_wallet_payout($user_id, $record_ids)
 {
     if (!function_exists('wsw_credit') || empty($record_ids)) {
         return new WP_Error('wsw_unavailable', __('WP Simple Wallet is not available.', 'ial-royalties'));
+    }
+
+    // Money: without the lock (busy or unavailable) nothing is paid.
+    $lock = ial_royalties_payout_lock_name($user_id);
+    if (true !== ial_royalties_acquire_lock($lock)) {
+        return new WP_Error('ial_royalties_locked', __('Could not lock this collaborator\'s payout (another payout in progress?). Nothing was paid.', 'ial-royalties'));
+    }
+
+    try {
+        return ial_royalties_process_wallet_payout_locked($user_id, $record_ids);
+    } finally {
+        ial_royalties_release_lock($lock);
+    }
+}
+
+// Body of ial_royalties_process_wallet_payout(). Only call it holding the lock.
+function ial_royalties_process_wallet_payout_locked($user_id, $record_ids)
+{
+    // Another request may have paid some of them while we waited for the lock.
+    $record_ids = ial_royalties_get_payable_records($user_id, $record_ids, true);
+    if (empty($record_ids)) {
+        return array(
+            'tx_id'          => 0,
+            'total'          => 0,
+            'count'          => 0,
+            'record_ids'     => array(),
+            'wallet_created' => false,
+        );
     }
 
     // A wallet payout can only add money. wsw_credit() takes abs() of the
@@ -113,6 +202,7 @@ function ial_royalties_process_wallet_payout($user_id, $record_ids)
         'tx_id'          => $wsw_tx_id,
         'total'          => $total_amount,
         'count'          => count($record_ids),
+        'record_ids'     => $record_ids,
         'wallet_created' => $wallet_created,
     );
 }
@@ -184,7 +274,7 @@ function ial_royalties_handle_bulk_actions($redirect_to, $action, $post_ids)
         $redirect_to
     );
 
-    if (!current_user_can('edit_others_posts')) {
+    if (!current_user_can('manage_options')) {
         wp_die(__('Acción no autorizada.', 'ial-royalties'));
     }
 
@@ -226,6 +316,11 @@ function ial_royalties_handle_bulk_actions($redirect_to, $action, $post_ids)
         $grouped = array();
 
         foreach ($post_ids as $post_id) {
+            // Only published records can be paid (not drafts or trash).
+            if ('ial_royalty_record' !== get_post_type($post_id) || 'publish' !== get_post_status($post_id)) {
+                $skipped++;
+                continue;
+            }
             if (1 === (int) get_post_meta($post_id, 'paid', true)) {
                 $skipped++;
                 continue;
@@ -254,18 +349,44 @@ function ial_royalties_handle_bulk_actions($redirect_to, $action, $post_ids)
                     continue;
                 }
 
+                // Records paid by a concurrent request are skipped, not paid twice.
+                $skipped += count($record_ids) - $result['count'];
+                if (0 === $result['count']) {
+                    continue;
+                }
+                $record_ids = $result['record_ids'];
+
                 if (!empty($result['wallet_created'])) {
                     $wallets_created++;
                 }
 
             } else {
                 // --- Manual: mark paid without wallet ---
-                $today = date('Y-m-d');
-                foreach ($record_ids as $post_id) {
-                    update_post_meta($post_id, 'paid', 1);
-                    update_post_meta($post_id, 'payment_method', 'manual');
-                    update_post_meta($post_id, 'paid_date', $today);
+                // Same per-collaborator lock as the wallet payout, so a double
+                // submit does not mark, annotate and email the batch twice.
+                $lock = ial_royalties_payout_lock_name($user_id);
+                if (true !== ial_royalties_acquire_lock($lock)) {
+                    $errors += count($record_ids);
+                    continue;
                 }
+
+                try {
+                    $payable = ial_royalties_get_payable_records($user_id, $record_ids, false);
+                    $today = date('Y-m-d');
+                    foreach ($payable as $post_id) {
+                        update_post_meta($post_id, 'paid', 1);
+                        update_post_meta($post_id, 'payment_method', 'manual');
+                        update_post_meta($post_id, 'paid_date', $today);
+                    }
+                } finally {
+                    ial_royalties_release_lock($lock);
+                }
+
+                $skipped += count($record_ids) - count($payable);
+                if (empty($payable)) {
+                    continue;
+                }
+                $record_ids = $payable;
             }
 
             // Add notes if applicable.
@@ -332,7 +453,7 @@ function ial_royalties_handle_assoc_bulk_actions($redirect_to, $action, $post_id
         $redirect_to
     );
 
-    if (!current_user_can('edit_others_posts')) {
+    if (!current_user_can('manage_options')) {
         wp_die(__('Acción no autorizada.', 'ial-royalties'));
     }
 
@@ -411,12 +532,18 @@ function ial_royalties_handle_assoc_bulk_actions($redirect_to, $action, $post_id
             continue;
         }
 
+        // Everything was paid by a concurrent request while we waited.
+        if (0 === $result['count']) {
+            $no_pending++;
+            continue;
+        }
+
         if (!empty($result['wallet_created'])) {
             $wallets_created++;
         }
 
         $processed += $result['count'];
-        do_action('ial_royalty_bulk_paid', $user_id, $record_ids, 'wallet');
+        do_action('ial_royalty_bulk_paid', $user_id, $result['record_ids'], 'wallet');
     }
 
     if ($processed > 0 && class_exists('IdeaaLab_Royalties')) {
@@ -465,7 +592,7 @@ function ial_royalties_bulk_admin_notice()
         $count = intval($_REQUEST['ial_bulk_errors']);
         printf(
             '<div id="message" class="notice notice-error is-dismissible"><p>%s</p></div>',
-            sprintf(esc_html__('%d registros no pudieron procesarse (error de wallet).', 'ial-royalties'), $count)
+            sprintf(esc_html__('%d registros no pudieron procesarse (error de wallet o pago en curso). No se ha pagado nada de ellos.', 'ial-royalties'), $count)
         );
     }
     if (!empty($_REQUEST['ial_wallets_created'])) {

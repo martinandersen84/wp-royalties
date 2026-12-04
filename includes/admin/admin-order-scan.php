@@ -28,7 +28,8 @@ add_action('admin_menu', 'ial_royalties_add_scan_page');
  * Find orders sitting in the trigger status that were never processed.
  *
  * @param int $days How far back to look.
- * @return array List of ['order' => WC_Order, 'rules' => int[]].
+ * @return array List of ['order' => WC_Order, 'rules' => int[]], where rules
+ *               are only the ones whose record is still missing.
  */
 function ial_royalties_find_unprocessed_orders($days)
 {
@@ -60,12 +61,6 @@ function ial_royalties_find_unprocessed_orders($days)
             continue;
         }
 
-        // Recovered by hand at some point: records exist even though the order
-        // was never flagged. Leave it alone rather than offering a duplicate.
-        if (!empty(ial_royalties_get_recorded_products($order_id))) {
-            continue;
-        }
-
         $rules = ial_royalties_get_matching_rules($order);
 
         // Only surface orders that would actually produce royalties.
@@ -73,7 +68,15 @@ function ial_royalties_find_unprocessed_orders($days)
             continue;
         }
 
-        $found[] = array('order' => $order, 'rules' => $rules);
+        // Records recovered by hand count as done, per collaborator and parent
+        // product. An order where only one collaborator is still missing stays
+        // listed, showing just the missing ones; generation skips the rest.
+        $missing_rules = ial_royalties_get_missing_rules($order, $rules);
+        if (empty($missing_rules)) {
+            continue;
+        }
+
+        $found[] = array('order' => $order, 'rules' => $missing_rules);
     }
 
     return $found;
@@ -110,10 +113,19 @@ function ial_royalties_render_scan_page()
 
         $orders_done = 0;
         $records_done = 0;
+        $orders_skipped = 0;
+        $trigger_status = ial_royalties_get_trigger_status();
 
         foreach ($selected as $order_id) {
             $order = wc_get_order($order_id);
             if (!$order) {
+                continue;
+            }
+
+            // The list may be stale (the page was open while the order changed):
+            // only generate for orders still in the trigger status right now.
+            if (!$order->has_status($trigger_status)) {
+                $orders_skipped++;
                 continue;
             }
 
@@ -124,7 +136,7 @@ function ial_royalties_render_scan_page()
             }
         }
 
-        $generated = array('orders' => $orders_done, 'records' => $records_done);
+        $generated = array('orders' => $orders_done, 'records' => $records_done, 'skipped' => $orders_skipped);
     }
 
     $trigger_label = ial_royalties_get_trigger_status();
@@ -157,6 +169,19 @@ function ial_royalties_render_scan_page()
                     ?>
                 </p>
             </div>
+            <?php if (!empty($generated['skipped'])): ?>
+                <div class="notice notice-warning is-dismissible">
+                    <p>
+                        <?php
+                        printf(
+                            /* translators: %d: number of orders */
+                            esc_html__('%d order(s) skipped: they are no longer in the trigger status.', 'ial-royalties'),
+                            intval($generated['skipped'])
+                        );
+                        ?>
+                    </p>
+                </div>
+            <?php endif; ?>
         <?php endif; ?>
 
         <form method="get" style="margin:20px 0;">

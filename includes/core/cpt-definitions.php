@@ -4,6 +4,33 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+/**
+ * Primitive capabilities for both CPTs. Associations and records hold money
+ * data, so only administrators (manage_options) may list, create, edit,
+ * publish or delete them. The meta capabilities (edit_post, read_post,
+ * delete_post) are left as WordPress defaults on purpose: map_meta_cap()
+ * resolves them to the primitives below. Mapping a meta capability straight
+ * to 'manage_options' would register 'manage_options' itself as a meta
+ * capability and break it site-wide.
+ */
+function ial_royalties_admin_only_caps()
+{
+    return array(
+        'read'                   => 'manage_options',
+        'edit_posts'             => 'manage_options',
+        'edit_others_posts'      => 'manage_options',
+        'edit_private_posts'     => 'manage_options',
+        'edit_published_posts'   => 'manage_options',
+        'publish_posts'          => 'manage_options',
+        'read_private_posts'     => 'manage_options',
+        'delete_posts'           => 'manage_options',
+        'delete_private_posts'   => 'manage_options',
+        'delete_published_posts' => 'manage_options',
+        'delete_others_posts'    => 'manage_options',
+        'create_posts'           => 'manage_options',
+    );
+}
+
 function ial_register_royalty_cpts()
 {
 
@@ -28,6 +55,7 @@ function ial_register_royalty_cpts()
         'menu_icon' => 'dashicons-money-alt',
         'supports' => array('title', 'custom-fields'),
         'capability_type' => 'post',
+        'capabilities' => ial_royalties_admin_only_caps(),
         'map_meta_cap' => true,
         'description' => __('Defines the rules for calculating royalties for collaborators.', 'ial-royalties'),
     );
@@ -52,6 +80,7 @@ function ial_register_royalty_cpts()
         'show_in_menu' => 'edit.php?post_type=ial_user_prod_assoc',
         'supports' => array('custom-fields'),
         'capability_type' => 'post',
+        'capabilities' => ial_royalties_admin_only_caps(),
         'map_meta_cap' => true,
         'description' => __('Logs each royalty transaction generated from a WooCommerce order.', 'ial-royalties'),
     );

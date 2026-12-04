@@ -293,6 +293,25 @@ function ial_render_record_metabox($post)
         });
     </script>
 
+    <?php
+    // Order refunded or cancelled after this record was created.
+    $needs_review = get_post_meta($post->ID, 'needs_review', true);
+    if ($needs_review): ?>
+        <div class="notice notice-warning inline" style="margin:12px 0;">
+            <p>
+                <strong><?php esc_html_e('Revisar este registro:', 'ial-royalties'); ?></strong>
+                <?php echo esc_html(ial_royalties_get_review_reason_label($needs_review)); ?>.
+                <?php esc_html_e('No se ha recalculado ni borrado nada: corrige el importe o elimina el registro si procede.', 'ial-royalties'); ?>
+            </p>
+            <p>
+                <label>
+                    <input type="checkbox" name="ial_review_done" value="1">
+                    <?php esc_html_e('Marcar como revisado (quita este aviso al guardar)', 'ial-royalties'); ?>
+                </label>
+            </p>
+        </div>
+    <?php endif; ?>
+
     <table class="form-table">
         <tr>
             <th><label for="ial_association"><?php esc_html_e('Association', 'ial-royalties'); ?> *</label></th>
@@ -334,7 +353,7 @@ function ial_render_record_metabox($post)
                 <input type="number" name="order" id="ial_order" value="<?php echo esc_attr($order_id); ?>"
                     class="small-text">
                 <?php if ($order_id): ?>
-                    <a href="<?php echo esc_url(admin_url('post.php?post=' . $order_id . '&action=edit')); ?>" target="_blank"
+                    <a href="<?php echo esc_url(ial_royalties_get_order_edit_url($order_id)); ?>" target="_blank"
                         style="margin-left:10px;"><?php esc_html_e('View Order', 'ial-royalties'); ?></a>
                 <?php endif; ?>
             </td>
@@ -422,8 +441,10 @@ function ial_save_royalties_meta($post_id)
     if (!current_user_can('edit_post', $post_id))
         return;
 
+    $post_type = get_post_type($post_id);
+
     // 1. Save Association
-    if (isset($_POST['ial_assoc_nonce']) && wp_verify_nonce($_POST['ial_assoc_nonce'], 'ial_save_assoc_meta')) {
+    if ('ial_user_prod_assoc' === $post_type && isset($_POST['ial_assoc_nonce']) && wp_verify_nonce($_POST['ial_assoc_nonce'], 'ial_save_assoc_meta')) {
         if (isset($_POST['product']))
             update_post_meta($post_id, 'product', sanitize_text_field($_POST['product']));
         if (isset($_POST['collaborator_user']))
@@ -441,7 +462,7 @@ function ial_save_royalties_meta($post_id)
     }
 
     // 2. Save Record
-    if (isset($_POST['ial_record_nonce']) && wp_verify_nonce($_POST['ial_record_nonce'], 'ial_save_record_meta')) {
+    if ('ial_royalty_record' === $post_type && isset($_POST['ial_record_nonce']) && wp_verify_nonce($_POST['ial_record_nonce'], 'ial_save_record_meta')) {
         $old_paid = get_post_meta($post_id, 'paid', true);
         $new_paid = isset($_POST['paid']) ? 1 : 0;
 
@@ -483,6 +504,10 @@ function ial_save_royalties_meta($post_id)
 
         if (isset($_POST['notes']))
             update_post_meta($post_id, 'notes', sanitize_textarea_field($_POST['notes']));
+
+        // Admin reviewed a record flagged after a refund or cancellation.
+        if (!empty($_POST['ial_review_done']))
+            delete_post_meta($post_id, 'needs_review');
 
         if (!$old_paid && $new_paid) {
             do_action('ial_royalty_paid_status_changed', $post_id);

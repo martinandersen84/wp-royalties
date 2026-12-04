@@ -290,7 +290,7 @@ class IdeaaLab_Royalty_Emails
     public function ajax_handle_manual_send()
     {
         check_ajax_referer('ial_notification_nonce', 'nonce');
-        if (!current_user_can('edit_others_posts')) {
+        if (!current_user_can('manage_options')) {
             wp_send_json_error('Unauthorized');
         }
 

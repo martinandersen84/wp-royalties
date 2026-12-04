@@ -5,10 +5,11 @@ A specialized financial plugin to automate royalties and commission tracking for
 | | |
 |---|---|
 | **Slug** | `wp-royalties` |
-| **Version** | 3.4.2 |
+| **Version** | 3.5.0 |
 | **Author** | IDEAA Lab — Michael Di Desidero |
 | **Requires WP** | 5.8+ |
 | **Requires PHP** | 7.4+ |
+| **Requires Plugins** | WooCommerce (HPOS compatible) |
 | **Text Domain** | `ial-royalties` |
 | **License** | GPL-2.0-or-later |
 
@@ -55,14 +56,14 @@ A specialized financial plugin to automate royalties and commission tracking for
 
 ### Option A — Upload the release ZIP
 
-1. Download the latest `wp-royalties-vX.Y.Z.zip` from the [Releases](https://github.com/ideaalab/wp-royalties/releases) page.
+1. Download the latest `wp-royalties-vX.Y.Z.zip` from the [Releases](https://github.com/martinandersen84/wp-royalties/releases) page.
 2. In WordPress: **Plugins → Add New → Upload Plugin**, pick the ZIP, install, activate.
 
 ### Option B — Clone into `wp-content/plugins/`
 
 ```bash
 cd wp-content/plugins/
-git clone https://github.com/ideaalab/wp-royalties.git
+git clone https://github.com/martinandersen84/wp-royalties.git
 ```
 
 Then activate **WP Royalties** from the Plugins screen.
@@ -91,9 +92,26 @@ This plugin ships with [plugin-update-checker](https://github.com/YahnisElsts/pl
 
 - **Caching:** Implements smart caching for the *Unpaid* admin badge to prevent DB stress on every page load.
 - **Logging:** Uses `WC_Logger` for debugging automation logic (logs visible in **WooCommerce → Status → Logs**).
-- **Security:** Capability checks (`edit_others_posts`) and nonces for all manual actions and exports.
+- **Security:** Associations and royalty records are administrator-only (`manage_options` for every capability of both post types). Payouts, the notification AJAX endpoint, the *Check Missing* page and exports also require `manage_options`, plus nonces.
+- **Concurrency:** Order processing takes a MySQL lock per order (`GET_LOCK('ialroy_order_<id>')`) and payouts a lock per collaborator, so concurrent requests cannot create duplicate records or pay the same records twice.
 
 ## Changelog
+
+### 3.5.0
+
+- **Security:** Associations and royalty records now map every capability to `manage_options`. Before, they used the regular post capabilities, so an Author could publish an association in their own favour or create manual records, and a Contributor could see amounts and every user's email in the editors.
+- **Security:** Paying (manual or wallet), the *Resend / Send Paid Notification* AJAX endpoint and the unpaid badge now require `manage_options` (was `edit_others_posts` / `edit_posts`). Only published records can be paid.
+- **Security:** Collaborators no longer see the internal record notes in *My Account → Royalties*.
+- **Fix:** Wallet double payout under concurrency. Each payout holds a per-collaborator MySQL lock and re-checks the unpaid records straight from the database inside it, before `wsw_credit()` and before marking them paid. Manual *Mark as Paid* uses the same lock.
+- **Fix:** Duplicate guard now keys on order + collaborator + parent product. Automatic records store the variation and manual ones the parent product, so both are normalized to the parent; two collaborators on the same product each get their record. New automatic records also store their `association`.
+- **Fix:** Order processing holds a per-order MySQL lock, so the status hook and the scanner (or the hook firing twice) cannot create the same records twice.
+- **Fix:** A record that fails to save (`wp_insert_post` error) is logged, not counted, and leaves the order unflagged so it can be retried.
+- **Fix:** Royalty calculation subtracts what was already refunded on each line: refunded units, and for percentages the refunded share of the line (the gross base is still subtotal + tax before coupons).
+- **Feature:** When an order is refunded or cancelled after its royalties were generated, its unpaid records are flagged for review (`needs_review` meta) with a warning in the records list and the record editor, where it can be cleared. Nothing is deleted or recalculated; paid records are untouched.
+- **Fix:** *Check Missing* lists an order when only some collaborators' records are missing (showing just those), and re-checks each order's current status before generating.
+- **Compatibility:** Declares HPOS (`custom_order_tables`) compatibility; order links use the HPOS-aware edit URL.
+- **Compatibility:** `Requires Plugins: woocommerce` header. Without WooCommerce the plugin now loads nothing and shows an admin notice instead of a fatal error.
+- **Updates:** The updater now points to `github.com/martinandersen84/wp-royalties`.
 
 ### 3.4.2
 - **Security:** paying to a wallet now refuses any batch that contains a record with a negative `royalty_total`. `wsw_credit()` takes the absolute value of the amount, so a -135 € adjustment paid to wallet credited +135 €, and mixing it with positive records credited the wrong sum.

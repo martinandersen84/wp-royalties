@@ -235,10 +235,20 @@ function ial_royalties_record_admin_columns_data($column, $post_id)
             } else {
                 $oid = get_post_meta($post_id, 'order', true);
                 if ($oid) {
-                    printf('<a href="%s">#%s</a>', esc_url(admin_url('post.php?post=' . intval($oid) . '&action=edit')), esc_html($oid));
+                    printf('<a href="%s">#%s</a>', esc_url(ial_royalties_get_order_edit_url($oid)), esc_html($oid));
                 } else {
                     echo '—';
                 }
+            }
+
+            // Order refunded or cancelled after the record was created.
+            $needs_review = get_post_meta($post_id, 'needs_review', true);
+            if ($needs_review) {
+                printf(
+                    '<br><span class="ial-needs-review" style="color:#b32d2e; font-weight:600;"><span class="dashicons dashicons-warning" style="font-size:16px; width:16px; height:16px; vertical-align:text-bottom;"></span> %s: %s</span>',
+                    esc_html__('Revisar', 'ial-royalties'),
+                    esc_html(ial_royalties_get_review_reason_label($needs_review))
+                );
             }
             break;
 
