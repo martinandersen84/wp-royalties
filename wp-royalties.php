@@ -2,8 +2,9 @@
 /**
  * Plugin Name:       WP Royalties
  * Description:       Automates royalty calculation and payouts for WooCommerce product collaborators.
- * Version:           3.5.0
- * Author:            <a href="https://www.ideaalab.com/">IDEAA Lab</a> | <a href="mailto:michaeldide2@gmail.com">Michael Di Desidero</a>
+ * Version:           3.5.1
+ * Author:            Martin Andersen
+ * Author URI:        https://martinandersen.es
  * License:           GPL v2 or later
  * Text Domain:       ial-royalties
  * Domain Path:       /languages
@@ -27,7 +28,7 @@ PucFactory::buildUpdateChecker(
 );
 
 define('IAL_ROYALTIES_PLUGIN_PATH', plugin_dir_path(__FILE__));
-define('IAL_ROYALTIES_VERSION', '3.5.0');
+define('IAL_ROYALTIES_VERSION', '3.5.1');
 
 // HPOS: every order access goes through the WooCommerce CRUD API
 // (wc_get_order, wc_get_orders, $order->get_meta / update_meta_data / save).

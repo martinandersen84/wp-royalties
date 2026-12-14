@@ -5,8 +5,8 @@ A specialized financial plugin to automate royalties and commission tracking for
 | | |
 |---|---|
 | **Slug** | `wp-royalties` |
-| **Version** | 3.5.0 |
-| **Author** | IDEAA Lab — Michael Di Desidero |
+| **Version** | 3.5.1 |
+| **Author** | [Martin Andersen](https://martinandersen.es) |
 | **Requires WP** | 5.8+ |
 | **Requires PHP** | 7.4+ |
 | **Requires Plugins** | WooCommerce (HPOS compatible) |
@@ -96,6 +96,10 @@ This plugin ships with [plugin-update-checker](https://github.com/YahnisElsts/pl
 - **Concurrency:** Order processing takes a MySQL lock per order (`GET_LOCK('ialroy_order_<id>')`) and payouts a lock per collaborator, so concurrent requests cannot create duplicate records or pay the same records twice.
 
 ## Changelog
+
+### 3.5.1
+
+- Author is now Martin Andersen, linked to https://martinandersen.es.
 
 ### 3.5.0
 
